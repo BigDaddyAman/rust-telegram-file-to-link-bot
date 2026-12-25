@@ -13,6 +13,8 @@ The bot, HTTP server, and cleanup worker run in one Rust binary. You still need 
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/rust-telegram-file-to-link?referralCode=nIQTyp&utm_medium=integration&utm_source=template&utm_campaign=generic)
 
+The Railway template stores uploads in a **private Railway Bucket by default**. You can [switch to Cloudflare R2, Amazon S3, another S3-compatible provider, or local storage](#switch-storage) at any time. Existing files stay in their original location.
+
 [Run locally](#run-locally) · [Docker and VPS](#docker-and-vps) · [Switch from Python](#switch-from-python)
 
 ## How it works
@@ -21,16 +23,16 @@ The bot, HTTP server, and cleanup worker run in one Rust binary. You still need 
 2. To make your next links last two hours, send `/mode ttl 2h`. By default, links never expire.
 3. Send a document, photo, video, animation, audio file, voice message, or video note. Send photos as documents to keep their original quality.
 
-A typical reply looks like this.
+For example, send a project report to share it with a client for two hours.
 
 > ✅ **Your file is ready!**
 >
-> 📄 **Drama.rar**  
-> 📦 43.45 MB  
+> 📄 **Project-Report.pdf**\
+> 📦 2.45 MB\
 > ⏳ **Expires in** 2 hours
 >
 > 🔗 **Download link**  
-> `https://files.example.com/file/7ebf56c7bcd749fabfc6d1e16c0ab480`
+> `https://files.example.com/file/0123456789abcdef0123456789abcdef`
 >
 > *Anyone with the link can download this file.*
 
@@ -41,8 +43,6 @@ A typical reply looks like this.
 Click **Deploy on Railway** above and enter your `API_ID`, `API_HASH`, and `BOT_TOKEN`. The template connects the bot to PostgreSQL, Redis, and a private Railway Bucket.
 
 The bot sends each browser a short-lived download URL so the bucket serves the file directly. You can skip the persistent volume on the bot service. Leave enough temporary disk space for each active upload.
-
-You can [switch storage](#switch-storage) at any time, including after your first upload.
 
 ### Why Railway?
 

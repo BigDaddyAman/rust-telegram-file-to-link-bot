@@ -1,5 +1,6 @@
 /target/
 /uploads/
+/railway.md
 .env
 .env.*
 !.env.example

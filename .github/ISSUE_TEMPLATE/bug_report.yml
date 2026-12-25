@@ -1,0 +1,61 @@
+name: Bug report
+description: Report a problem with the Rust bot, downloads, or deployment.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue will be public. For a security problem, follow the [private reporting instructions](https://github.com/BigDaddyAman/rust-telegram-file-to-link-bot/security/policy).
+        Leave out tokens, connection strings, Telegram IDs, and working download links.
+  - type: input
+    id: version
+    attributes:
+      label: Bot version or commit
+      placeholder: Release tag, commit SHA, or unknown
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: How are you running the bot?
+      options:
+        - Railway
+        - Docker on another host
+        - Cargo or a standalone binary
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: storage
+    attributes:
+      label: Where are files stored?
+      options:
+        - Local disk or mounted volume
+        - Cloudflare R2
+        - Amazon S3
+        - Other S3-compatible storage
+        - Unknown or unrelated
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Include the commands you sent and the file type and size if relevant.
+      placeholder: |
+        1. Send /mode ttl 1
+        2. Upload a small PDF
+        3. Open the link two minutes later
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the exact error message or HTTP status if you have one.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Environment and logs
+      description: Include your operating system, Rust version, storage provider, and any relevant logs with private details removed.

@@ -1,0 +1,81 @@
+:root {
+  color-scheme: light dark;
+  --paper: #f8fafc;
+  --ink: #13293d;
+  --text: #435d71;
+  --line: #cbd9e3;
+  --accent: #096da9;
+  --button: #07679f;
+  --label: white;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #101a24;
+    --ink: #f1f7fd;
+    --text: #b5c7d6;
+    --line: #344859;
+    --accent: #75c7fa;
+    --button: #85cffa;
+    --label: #102436;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1rem/1.55 system-ui, sans-serif;
+}
+main {
+  display: grid;
+  align-content: center;
+  margin: auto;
+  width: min(100%, 56rem);
+  padding: 3rem clamp(1.5rem, 5vw, 4rem);
+  min-height: 100vh;
+  min-height: 100svh;
+}
+header {
+  font-weight: 700;
+  letter-spacing: -.03em;
+  font-size: 1.15rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+section {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: clamp(2rem, 6vw, 4rem);
+  padding-block: clamp(2.5rem, 7vw, 5rem);
+}
+.code {
+  color: var(--accent);
+  font: 650 clamp(5rem, 11vw, 7.5rem)/.94 system-ui, sans-serif;
+  letter-spacing: -.075em;
+  font-variant-numeric: tabular-nums;
+}
+h1 { margin: 0; font-size: clamp(2rem, 4vw, 2.7rem); line-height: 1.12; letter-spacing: -.045em; text-wrap: balance; }
+p { color: var(--text); font-size: 1.1rem; margin: 1rem 0 0; max-width: 42ch; }
+a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  margin-top: 1.75rem;
+  padding: .75rem 1.5rem;
+  border-radius: .55rem;
+  background: var(--button);
+  color: var(--label);
+  text-decoration: none;
+  font-weight: 650;
+}
+a:hover { text-decoration: underline; }
+a:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+a:active { transform: translateY(1px); }
+@media (max-width: 42rem) {
+  main { max-width: 31rem; }
+  section { grid-template-columns: 1fr; gap: 1.5rem; padding-block: 2rem; }
+  .code { font-size: 4.25rem; }
+  p { font-size: 1rem; }
+  a { width: 100%; }
+}

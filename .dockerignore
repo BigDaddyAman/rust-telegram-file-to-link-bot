@@ -1,0 +1,13 @@
+**
+!Cargo.toml
+!Cargo.lock
+!LICENSE
+!NOTICE
+!src/
+!src/**/*.rs
+!src/**/*.sql
+!templates/
+!templates/**/*.html
+!static/
+!static/css/
+!static/css/**/*.css

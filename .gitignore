@@ -1,0 +1,16 @@
+/target/
+/uploads/
+.env
+.env.*
+!.env.example
+*.session
+*.session-*
+*.log
+*.rs.bk
+*.pem
+*.key
+/.railway/.cac-migration.json
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

@@ -5,7 +5,6 @@ use aws_sdk_s3::{
     primitives::{ByteStream, Length},
     types::{CompletedMultipartUpload, CompletedPart},
 };
-use sqlx::PgPool;
 use std::path::Path;
 
 pub const THRESHOLD: u64 = 64 * MIB;
@@ -37,7 +36,7 @@ pub async fn upload(
     key: &str,
     temp: &Path,
     size: u64,
-    db: &PgPool,
+    state: &super::state::State,
     id: &str,
 ) -> Result<()> {
     let count = size.div_ceil(PART_SIZE);
@@ -50,12 +49,13 @@ pub async fn upload(
         .await?;
     let upload = created.upload_id().context("Missing multipart upload ID")?;
     let saved = sqlx::query(
-        "UPDATE pending_uploads SET multipart_id=$1 WHERE file_id=$2 AND path=$3 AND backend='s3'",
+        "UPDATE pending_uploads SET multipart_id=$1 WHERE file_id=$2 AND path=$3 AND storage_target=$4",
     )
     .bind(upload)
     .bind(id)
     .bind(key)
-    .execute(db)
+    .bind(&state.storage_target)
+    .execute(&state.db)
     .await;
     if !matches!(&saved, Ok(row) if row.rows_affected() == 1) {
         if let Err(e) = abort(client, bucket, key, upload).await {

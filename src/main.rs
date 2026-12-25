@@ -58,7 +58,6 @@ async fn run(config: Config) -> Result<()> {
         Some(exit) = services.join_next() => exit.unwrap_or_else(|err| Err(err.into())),
     };
     app.queue.close();
-    app.slots.close();
     stop.cancel();
     let grace = app.config.shutdown_grace;
     println!(

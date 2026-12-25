@@ -1,4 +1,4 @@
-use super::storage::Storage;
+use super::{queue::UploadQueue, storage::Storage};
 use crate::{cache, config::Config, db::database};
 use anyhow::{Context, Result};
 use redis::aio::ConnectionManager;
@@ -11,7 +11,7 @@ use std::{
     },
     time::Duration,
 };
-use tokio::{fs, sync::Semaphore, time};
+use tokio::{fs, time};
 use tokio_util::sync::CancellationToken;
 
 pub type App = Arc<State>;
@@ -22,8 +22,8 @@ pub struct State {
     pub db: PgPool,
     pub redis: ConnectionManager,
     pub storage: Storage,
-    pub queue: Semaphore,
-    pub slots: Semaphore,
+    pub storage_target: String,
+    pub queue: UploadQueue,
     pub links_ready: tokio::sync::Notify,
     pub telegram_ready: AtomicBool,
     pub dependency_probe: tokio::sync::Mutex<Option<(time::Instant, bool)>>,
@@ -40,16 +40,18 @@ impl Drop for Reservation<'_> {
 
 impl State {
     pub async fn new(config: Config) -> Result<App> {
+        let redis = cache::redis::connect(&config.redis_url)
+            .await
+            .context("Redis startup")?;
+        let (db, storage_target) = database::connect(&config)
+            .await
+            .context("PostgreSQL startup")?;
         Ok(Arc::new(Self {
-            redis: cache::redis::connect(&config.redis_url)
-                .await
-                .context("Redis startup")?,
-            db: database::connect(&config)
-                .await
-                .context("PostgreSQL startup")?,
+            redis,
+            db,
+            storage_target,
             storage: Storage::new(&config).await,
-            queue: Semaphore::new(config.capacity),
-            slots: Semaphore::new(config.transfers),
+            queue: UploadQueue::new(&config),
             links_ready: tokio::sync::Notify::new(),
             telegram_ready: AtomicBool::new(false),
             dependency_probe: tokio::sync::Mutex::new(None),
@@ -73,10 +75,10 @@ impl State {
     pub async fn discard_pending(&self, id: &str) -> Result<bool> {
         let mut tx = self.db.begin().await?;
         let pending: Option<(String, Option<String>)> = sqlx::query_as(
-            "DELETE FROM pending_uploads WHERE file_id=$1 AND backend=$2 RETURNING path,multipart_id",
+            "DELETE FROM pending_uploads WHERE file_id=$1 AND storage_target=$2 RETURNING path,multipart_id",
         )
         .bind(id)
-        .bind(self.config.backend())
+        .bind(&self.storage_target)
         .fetch_optional(&mut *tx)
         .await?;
         if let Some((path, upload)) = &pending {
@@ -94,9 +96,10 @@ impl State {
         if let Err(e) = cache::redis::remember_expired(&self.redis, id).await {
             eprintln!("Could not cache link expiration: {e:#}");
         }
-        sqlx::query("DELETE FROM files WHERE file_id=$1 AND path=$2 AND expires_at <= NOW()")
+        sqlx::query("DELETE FROM files WHERE file_id=$1 AND path=$2 AND storage_target=$3 AND expires_at <= NOW()")
             .bind(id)
             .bind(path)
+            .bind(&self.storage_target)
             .execute(&self.db)
             .await?;
         let cleared: redis::RedisResult<u64> = redis::cmd("DEL")
@@ -114,9 +117,10 @@ impl State {
             .await?
             .is_none_or(|value| value == "true");
         let rows = sqlx::query_as::<_, (String, String)>(
-            "SELECT file_id,path FROM files WHERE expires_at <= NOW() AND ($1 OR delete_pending)",
+            "SELECT file_id,path FROM files WHERE expires_at <= NOW() AND ($1 OR delete_pending) AND storage_target=$2",
         )
         .bind(enabled)
+        .bind(&self.storage_target)
         .fetch_all(&self.db)
         .await?;
         for (id, path) in rows {
@@ -137,8 +141,8 @@ impl State {
             }
         }
         let ids: Vec<String> = sqlx::query_scalar(
-            "SELECT file_id FROM pending_uploads WHERE backend=$1 AND started_at < NOW() - INTERVAL '1 day'"
-        ).bind(self.config.backend()).fetch_all(&self.db).await?;
+            "SELECT file_id FROM pending_uploads WHERE storage_target=$1 AND started_at < NOW() - INTERVAL '1 day'"
+        ).bind(&self.storage_target).fetch_all(&self.db).await?;
         for id in ids {
             if let Err(e) = self.discard_pending(&id).await {
                 eprintln!("Interrupted upload cleanup failed: {e:#}");

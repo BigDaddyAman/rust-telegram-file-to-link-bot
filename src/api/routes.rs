@@ -55,15 +55,17 @@ async fn download(app: App, ip: IpAddr, id: String, request: Request) -> Result<
         return Ok(pages::limited(seconds));
     }
     let started = SystemTime::now();
-    let row = sqlx::query_as::<_, (String, String, bool, Option<i64>)>(
+    let row = sqlx::query_as::<_, (String, String, bool, Option<i64>, bool)>(
         "SELECT path,name,COALESCE(expires_at <= NOW(), FALSE),
-                FLOOR(EXTRACT(EPOCH FROM expires_at - NOW()))::bigint
+                FLOOR(EXTRACT(EPOCH FROM expires_at - NOW()))::bigint,
+                storage_target IS NOT DISTINCT FROM $2
          FROM files WHERE file_id=$1",
     )
     .bind(&id)
+    .bind(&app.storage_target)
     .fetch_optional(&app.db)
     .await?;
-    let Some((path, name, expired, remaining_seconds)) = row else {
+    let Some((path, name, expired, remaining_seconds, active)) = row else {
         if was_expired(&app.redis, &id).await.unwrap_or(false) {
             return Ok(pages::expired());
         }
@@ -71,6 +73,9 @@ async fn download(app: App, ip: IpAddr, id: String, request: Request) -> Result<
     };
     if expired {
         return Ok(pages::expired());
+    }
+    if !active {
+        return Ok(pages::disconnected());
     }
     app.storage.validate(&path)?;
     let filename = utf8_percent_encode(&name, NON_ALPHANUMERIC);

@@ -1,5 +1,5 @@
 use crate::config::Config;
-use anyhow::{Result, ensure};
+use anyhow::Result;
 use sha2::{Digest, Sha256};
 use sqlx::{
     PgPool,
@@ -41,7 +41,7 @@ pub async fn release_upload(pool: &PgPool, id: &str) -> Result<()> {
     Ok(())
 }
 
-pub async fn connect(config: &Config) -> Result<PgPool> {
+pub async fn connect(config: &Config) -> Result<(PgPool, String)> {
     let options = config
         .database_url
         .parse::<PgConnectOptions>()?
@@ -71,44 +71,27 @@ pub async fn connect(config: &Config) -> Result<PgPool> {
         .map(|b| format!("{b:02x}"))
         .collect();
     let identity = format!("{}:{digest}", config.backend());
-    sqlx::query(
-        "INSERT INTO settings (key,value) VALUES ('storage_target',$1) ON CONFLICT DO NOTHING",
-    )
-    .bind(&identity)
-    .execute(&mut *tx)
-    .await?;
-    let previous: String =
+    let previous: Option<String> =
         sqlx::query_scalar("SELECT value FROM settings WHERE key='storage_target' FOR UPDATE")
-            .fetch_one(&mut *tx)
+            .fetch_optional(&mut *tx)
             .await?;
-    let mismatch: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT FROM files WHERE backend <> $1)
-        OR EXISTS(SELECT FROM pending_uploads WHERE backend <> $1)",
-    )
-    .bind(config.backend())
-    .fetch_one(&mut *tx)
-    .await?;
-    ensure!(
-        !mismatch,
-        "Existing uploads use a different STORAGE_BACKEND. Restore it before startup."
-    );
-    if previous != identity {
-        let occupied: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT FROM files) OR EXISTS(SELECT FROM pending_uploads)",
+    if previous.as_deref() != Some("per-file") {
+        let legacy = previous.as_deref().unwrap_or(&identity);
+        for query in [
+            "UPDATE files SET storage_target=$1 WHERE storage_target IS NULL AND backend=split_part($1, ':', 1)",
+            "UPDATE pending_uploads SET storage_target=$1 WHERE storage_target IS NULL AND backend=split_part($1, ':', 1)",
+        ] {
+            sqlx::query(query).bind(legacy).execute(&mut *tx).await?;
+        }
+        sqlx::query(
+            "INSERT INTO settings (key,value) VALUES ('storage_target','per-file')
+             ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value",
         )
-        .fetch_one(&mut *tx)
+        .execute(&mut *tx)
         .await?;
-        ensure!(
-            !occupied,
-            "Storage location changed. Restore the original volume path or S3 bucket."
-        );
-        sqlx::query("UPDATE settings SET value=$1 WHERE key='storage_target'")
-            .bind(identity)
-            .execute(&mut *tx)
-            .await?;
     }
     tx.commit().await?;
-    Ok(pool)
+    Ok((pool, identity))
 }
 
 pub async fn setting(pool: &PgPool, key: &str) -> Result<Option<String>> {

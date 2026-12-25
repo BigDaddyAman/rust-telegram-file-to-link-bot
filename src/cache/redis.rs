@@ -65,10 +65,13 @@ pub async fn count_download(app: &App, ip: IpAddr, id: &str) -> Result<()> {
         .query_async(&mut app.redis.clone())
         .await?;
     if first.is_some() {
-        sqlx::query("UPDATE files SET downloads=downloads+1 WHERE file_id=$1")
-            .bind(id)
-            .execute(&app.db)
-            .await?;
+        sqlx::query(
+            "UPDATE files SET downloads=downloads+1 WHERE file_id=$1 AND storage_target=$2",
+        )
+        .bind(id)
+        .bind(&app.storage_target)
+        .execute(&app.db)
+        .await?;
     }
     Ok(())
 }

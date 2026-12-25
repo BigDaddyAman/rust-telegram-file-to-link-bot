@@ -103,14 +103,14 @@ impl Storage {
         temp: &Path,
         path: &str,
         size: u64,
-        db: &sqlx::PgPool,
+        state: &super::state::State,
         id: &str,
     ) -> Result<()> {
         self.validate(path)?;
         match self {
             Self::Local(_) => fs::rename(temp, path).await?,
             Self::S3 { client, bucket } if size >= multipart::THRESHOLD => {
-                multipart::upload(client, bucket, path, temp, size, db, id).await?;
+                multipart::upload(client, bucket, path, temp, size, state, id).await?;
             }
             Self::S3 { client, bucket } => {
                 client

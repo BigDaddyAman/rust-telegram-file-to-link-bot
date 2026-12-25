@@ -15,6 +15,7 @@ UPDATE files SET backend = CASE
     ELSE 's3'
 END WHERE backend IS NULL;
 ALTER TABLE files ADD COLUMN IF NOT EXISTS delete_pending BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE files ADD COLUMN IF NOT EXISTS storage_target TEXT;
 
 CREATE TABLE IF NOT EXISTS pending_uploads (
     file_id TEXT PRIMARY KEY,
@@ -24,6 +25,7 @@ CREATE TABLE IF NOT EXISTS pending_uploads (
 );
 
 ALTER TABLE pending_uploads ADD COLUMN IF NOT EXISTS multipart_id TEXT;
+ALTER TABLE pending_uploads ADD COLUMN IF NOT EXISTS storage_target TEXT;
 
 CREATE TABLE IF NOT EXISTS upload_receipts (
     message_key BYTEA PRIMARY KEY,

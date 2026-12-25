@@ -19,6 +19,8 @@ pub struct Config {
     pub max_mb: Option<u64>,
     pub transfers: usize,
     pub capacity: usize,
+    pub transfers_per_user: usize,
+    pub pending_per_user: usize,
     pub reserve: u64,
     pub uploads: PathBuf,
     pub bucket: Option<String>,
@@ -48,6 +50,29 @@ fn number(key: &str, default: u64) -> Result<u64> {
         Err(env::VarError::NotPresent) => Ok(default),
         Err(e) => Err(e.into()),
     }
+}
+
+fn auto_path_style(endpoint: Option<&str>, bucket: Option<&str>) -> bool {
+    let Some(endpoint) = endpoint else {
+        return false;
+    };
+    if bucket.is_some_and(|name| name.contains('.')) {
+        return true;
+    }
+    let Ok(uri) = endpoint.parse::<axum::http::Uri>() else {
+        return true;
+    };
+    let Some(host) = uri.host() else {
+        return true;
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    let aws = (host.starts_with("s3.") || host.starts_with("s3-"))
+        && (host.ends_with(".amazonaws.com") || host.ends_with(".amazonaws.com.cn"));
+    let use_virtual_hosting = aws
+        || host.ends_with(".storageapi.dev")
+        || host.ends_with(".r2.cloudflarestorage.com")
+        || host.ends_with(".digitaloceanspaces.com");
+    !use_virtual_hosting
 }
 
 impl Config {
@@ -139,12 +164,18 @@ impl Config {
             _ => bail!("DOWNLOAD_MODE must be presigned or proxy"),
         };
         let force_path_style = match optional("AWS_S3_ADDRESSING_STYLE").as_deref() {
-            None | Some("auto") => endpoint.is_some(),
+            None | Some("auto") => auto_path_style(endpoint.as_deref(), bucket.as_deref()),
             Some("path") => true,
             Some("virtual") => false,
             _ => bail!("AWS_S3_ADDRESSING_STYLE must be auto, path or virtual"),
         };
         let transfers = number("MAX_CONCURRENT_TRANSFERS", 3)?;
+        let transfers_per_user = number("MAX_CONCURRENT_UPLOADS_PER_USER", 1)?;
+        let pending_per_user = number("MAX_PENDING_UPLOADS_PER_USER", 3)?;
+        ensure!(
+            transfers_per_user > 0,
+            "MAX_CONCURRENT_UPLOADS_PER_USER must be positive"
+        );
         let window = number("GLOBAL_RATE_LIMIT_WINDOW", 10)?;
         ensure!(
             transfers > 0 && window > 0,
@@ -153,10 +184,7 @@ impl Config {
         let capacity = transfers
             .checked_add(number("MAX_PENDING_UPLOADS", 6)?)
             .context("Queue capacity overflow")?;
-        ensure!(
-            capacity <= tokio::sync::Semaphore::MAX_PERMITS as u64,
-            "Queue too large"
-        );
+        ensure!(capacity <= (usize::MAX - 16) as u64, "Queue too large");
         let max_mb = env::var("MAX_FILE_MB")
             .ok()
             .map(|s| s.trim().parse::<u64>())
@@ -195,6 +223,8 @@ impl Config {
             max_mb,
             transfers: transfers as usize,
             capacity: capacity as usize,
+            transfers_per_user: transfers_per_user.min(transfers) as usize,
+            pending_per_user: pending_per_user.min(capacity - transfers) as usize,
             reserve: number("MIN_FREE_DISK_MB", 128)?
                 .checked_mul(MIB)
                 .context("Disk reserve overflow")?,

@@ -32,13 +32,16 @@ pub async fn store_and_publish(
         .new_path(&app.db, app.config.bot_id, recipient.user_id)
         .await?;
     let backend = app.config.backend();
-    sqlx::query("INSERT INTO pending_uploads (file_id,path,backend) VALUES ($1,$2,$3)")
-        .bind(id)
-        .bind(&path)
-        .bind(backend)
-        .execute(&app.db)
-        .await?;
-    if let Err(e) = app.storage.store(temp, &path, size, &app.db, id).await {
+    sqlx::query(
+        "INSERT INTO pending_uploads (file_id,path,backend,storage_target) VALUES ($1,$2,$3,$4)",
+    )
+    .bind(id)
+    .bind(&path)
+    .bind(backend)
+    .bind(&app.storage_target)
+    .execute(&app.db)
+    .await?;
+    if let Err(e) = app.storage.store(temp, &path, size, app, id).await {
         if let Err(cleanup) = app.discard_pending(id).await {
             eprintln!("Failed to remove pending upload: {cleanup:#}");
         }
@@ -46,11 +49,11 @@ pub async fn store_and_publish(
     }
     let publication = sqlx::query(
         "WITH ready AS (
-            DELETE FROM pending_uploads WHERE file_id=$1 AND backend=$5
-            RETURNING file_id,path,backend
+            DELETE FROM pending_uploads WHERE file_id=$1 AND storage_target=$5
+            RETURNING file_id,path,backend,storage_target
          ), published AS (
-            INSERT INTO files (file_id,path,backend,name,file_size,expires_at)
-            SELECT file_id,path,backend,$2,$3,
+            INSERT INTO files (file_id,path,backend,storage_target,name,file_size,expires_at)
+            SELECT file_id,path,backend,storage_target,$2,$3,
                NOW() + NULLIF($4::bigint,0) * INTERVAL '1 second'
             FROM ready RETURNING file_id
          )
@@ -61,7 +64,7 @@ pub async fn store_and_publish(
     .bind(name)
     .bind(i64::try_from(size)?)
     .bind(ttl)
-    .bind(backend)
+    .bind(&app.storage_target)
     .bind(app.config.bot_id)
     .bind(recipient.user_id)
     .bind(recipient.status_id)
@@ -77,10 +80,11 @@ pub async fn store_and_publish(
             return Ok::<bool, anyhow::Error>(false);
         }
         Ok(sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT FROM files WHERE file_id=$1 AND path=$2)",
+            "SELECT EXISTS(SELECT FROM files WHERE file_id=$1 AND path=$2 AND storage_target=$3)",
         )
         .bind(id)
         .bind(&path)
+        .bind(&app.storage_target)
         .fetch_one(&app.db)
         .await?)
     }

@@ -1,6 +1,9 @@
 use super::publish::{Recipient, Uncertain, store_and_publish};
 use crate::{
-    app::state::{App, TEMP_PREFIX},
+    app::{
+        queue::UploadPermit,
+        state::{App, TEMP_PREFIX},
+    },
     bot::{delivery::flood_wait, utils::mode::get_mode},
     config::MIB,
     db::database,
@@ -51,10 +54,6 @@ impl RetryPolicy for DownloadRetry {
         let attempt = ctx.fail_count.get();
         if attempt <= MAX_RETRIES && retry_in_sender(&ctx.error) {
             let seconds = 1_u64 << (attempt - 1);
-            eprintln!(
-                "Telegram {}. Retrying chunk {attempt}/{MAX_RETRIES} in {seconds}s",
-                ctx.error
-            );
             return ControlFlow::Continue(Duration::from_secs(seconds));
         }
         self.0.should_retry(ctx)
@@ -87,7 +86,7 @@ async fn notify(msg: &Message, status: Option<&Message>, text: &str) {
             _ => {}
         }
     }
-    let _ = timeout(duration, msg.reply(content)).await;
+    let _ = timeout(duration, msg.respond(content)).await;
 }
 
 async fn progress(status: Option<&Message>, text: &str) {
@@ -106,13 +105,14 @@ pub async fn run(
     msg: &Message,
     user: i64,
     media: &Media,
-    permit: tokio::sync::SemaphorePermit<'_>,
+    permit: UploadPermit<'_>,
 ) {
     let id = Uuid::new_v4().simple().to_string();
     match database::claim_upload(&app.db, app.config.bot_id, user, msg.id(), &id).await {
         Ok(true) => {}
         Ok(false) => return,
         Err(e) => {
+            drop(permit);
             eprintln!("Upload registration failed: {e:#}");
             notify(
                 msg,
@@ -125,17 +125,18 @@ pub async fn run(
     }
     let status = timeout(
         Duration::from_secs(4),
-        msg.reply("📥 Got it! Your file is in the queue."),
+        msg.respond("📥 Got it! Your file is in the queue."),
     )
     .await
     .ok()
     .and_then(Result::ok);
     let status = status.as_ref();
-    let result = match app.slots.acquire().await {
-        Ok(_slot) => process(app, client, user, media, status, &id).await,
-        Err(_) => Ok(Some(
+    let result = if permit.wait().await {
+        process(app, client, user, media, status, &id).await
+    } else {
+        Ok(Some(
             "The bot is restarting. Please send your file again in a moment.".into(),
-        )),
+        ))
     };
     drop(permit);
     if !matches!(&result, Ok(None))
@@ -317,9 +318,6 @@ async fn download_sequential(
         }
         let seconds = wait.unwrap_or(1_u64 << retries);
         retries += 1;
-        eprintln!(
-            "Telegram download at {total}/{expected} bytes: {error}. Retry {retries}/{MAX_RETRIES} in {seconds}s"
-        );
         sleep(Duration::from_secs(seconds)).await;
         let offset = i32::try_from(total / CHUNK_BYTES as u64)?;
         stream = client

@@ -62,6 +62,7 @@ async fn claim(app: &App) -> Result<Option<Link>> {
         "WITH due AS (
            SELECT p.file_id FROM pending_links p JOIN files f USING(file_id)
            WHERE p.bot_id=$1 AND p.next_attempt<=NOW() AND (p.attempts<8 OR p.retry_requested)
+             AND f.storage_target=$2
              AND (f.expires_at IS NULL OR f.expires_at>NOW())
            ORDER BY p.next_attempt LIMIT 1 FOR UPDATE OF p SKIP LOCKED
          )
@@ -71,7 +72,7 @@ async fn claim(app: &App) -> Result<Option<Link>> {
          WHERE p.file_id=due.file_id
          RETURNING p.file_id,p.user_id,p.status_id,p.attempts,f.name,f.file_size,
            CEIL(EXTRACT(EPOCH FROM f.expires_at-NOW()))::bigint AS ttl"
-    ).bind(app.config.bot_id).fetch_optional(&app.db).await?;
+    ).bind(app.config.bot_id).bind(&app.storage_target).fetch_optional(&app.db).await?;
     let Some(row) = row else { return Ok(None) };
     Ok(Some(Link {
         id: row.try_get("file_id")?,
@@ -178,12 +179,14 @@ pub async fn recover(app: &App, user: i64) -> Result<&'static str> {
         "WITH pending AS (
            UPDATE pending_links p SET retry_requested=TRUE
            FROM files f WHERE p.file_id=f.file_id AND p.bot_id=$1 AND p.user_id=$2
+             AND f.storage_target=$3
              AND (f.expires_at IS NULL OR f.expires_at>NOW())
            RETURNING p.file_id
          ) SELECT COUNT(*) FROM pending",
     )
     .bind(app.config.bot_id)
     .bind(user)
+    .bind(&app.storage_target)
     .fetch_one(&app.db)
     .await?;
     if count == 0 {

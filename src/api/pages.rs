@@ -62,6 +62,15 @@ pub fn limited(seconds: u64) -> Response {
     response
 }
 
+pub fn disconnected() -> Response {
+    page(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "This file is offline",
+        "The storage location for this file is disconnected. Ask the sender to upload it again and share a new link.",
+        false,
+    )
+}
+
 pub fn unavailable() -> Response {
     page(
         StatusCode::SERVICE_UNAVAILABLE,

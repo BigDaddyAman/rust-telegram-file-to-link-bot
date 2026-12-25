@@ -230,16 +230,15 @@ async fn dispatch(app: App, client: Client, msg: Message, user: i64, username: &
     let allowed = is_allowed(&app.config, user);
     if let Some(media @ (Media::Document(_) | Media::Photo(_))) = msg.media() {
         if !allowed {
-            msg.reply("🔒 This bot is private. Ask the owner for access.")
-                .await?;
-        } else if let Ok(permit) = app.queue.try_acquire() {
-            upload::run(&app, &client, &msg, user, &media, permit).await;
-        } else if app.queue.is_closed() {
-            msg.reply("The bot is restarting. Please send your file again in a moment.")
+            msg.respond("🔒 This bot is private. Ask the owner for access.")
                 .await?;
         } else {
-            msg.reply("The upload queue is full. Send your file again in a bit.")
-                .await?;
+            match app.queue.enter(user) {
+                Ok(permit) => upload::run(&app, &client, &msg, user, &media, permit).await,
+                Err(reason) => {
+                    msg.respond(reason).await?;
+                }
+            }
         }
         return Ok(());
     }
@@ -261,6 +260,6 @@ async fn dispatch(app: App, client: Client, msg: Message, user: i64, username: &
         "/mode" => mode::command(&app, user, msg.text()).await?,
         _ => return Ok(()),
     };
-    msg.reply(InputMessage::new().html(reply)).await?;
+    msg.respond(InputMessage::new().html(reply)).await?;
     Ok(())
 }

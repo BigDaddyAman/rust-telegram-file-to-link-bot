@@ -1,5 +1,5 @@
-use super::utils::{access::is_allowed, mode::format_ttl};
-use crate::{app::state::App, config::MIB};
+use super::utils::{access::is_allowed, format_size, mode::format_ttl};
+use crate::app::state::App;
 use anyhow::{Context, Result};
 use grammers_client::{Client, InvocationError, message::InputMessage, session::types::PeerId};
 use sqlx::Row;
@@ -38,12 +38,12 @@ impl Link {
             None => "♾️ <b>This link won’t expire.</b>".to_owned(),
             Some(ttl) => format!("⏳ <b>Expires in</b> {}", format_ttl(ttl)),
         };
-        let mb = self.size as f64 / MIB as f64;
+        let size = format_size(self.size.max(0) as u64);
         let text = format!(
             "✅ <b>Your file is ready!</b>
 
 📄 <b>{}</b>
-📦 {mb:.2} MB
+📦 {size}
 {expiration}
 
 🔗 <b>Download link</b>

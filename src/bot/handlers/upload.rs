@@ -4,7 +4,10 @@ use crate::{
         queue::UploadPermit,
         state::{App, TEMP_PREFIX},
     },
-    bot::{delivery::flood_wait, utils::mode::get_mode},
+    bot::{
+        delivery::flood_wait,
+        utils::{format_size, mode::get_mode},
+    },
     config::MIB,
     db::database,
 };
@@ -187,14 +190,14 @@ async fn process(
             "I couldn’t check the file size. Try sending it as a document.".into(),
         ));
     };
-    let mb = size as f64 / MIB as f64;
     if let Some(max) = app.config.max_mb
         && size > max.saturating_mul(MIB)
     {
+        let actual = format_size(size);
         return Ok(Some(format!(
             "📦 <b>This file is too big</b>
 
-Your file is <b>{mb:.2} MB</b>. Send a file that’s <b>{max} MB</b> or smaller."
+Your file is <b>{actual}</b>. Send a file that’s <b>{max} MB</b> or smaller."
         )));
     }
     let ttl = get_mode(app, user).await?;

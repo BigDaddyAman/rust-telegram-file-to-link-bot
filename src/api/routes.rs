@@ -31,7 +31,26 @@ pub fn router(app: App) -> Router {
         .route("/ready", get(health::ready))
         .route("/file/{file_id}", get(get_file))
         .route("/static/css/status.css", get(pages::stylesheet))
+        .layer(axum::middleware::map_response(security_headers))
         .with_state(app)
+}
+
+async fn security_headers(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    headers.insert(
+        CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "default-src 'none'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+        ),
+    );
+    headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    headers.insert(X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    headers.insert(
+        "permissions-policy",
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=(), payment=()"),
+    );
+    response
 }
 
 async fn get_file(
@@ -189,4 +208,34 @@ fn single_range(headers: &HeaderMap) -> Option<&str> {
     ((!start.is_empty() || !end.is_empty())
         && start.bytes().chain(end.bytes()).all(|b| b.is_ascii_digit()))
     .then_some(range)
+}
+
+#[tokio::test]
+async fn protects_status_pages_and_preserves_download_headers() {
+    let page = security_headers(pages::expired()).await;
+    assert_eq!(page.status(), StatusCode::GONE);
+    let headers = page.headers();
+    assert_eq!(headers[CACHE_CONTROL], "private, no-store");
+    assert_eq!(headers[X_CONTENT_TYPE_OPTIONS], "nosniff");
+    assert_eq!(headers[X_FRAME_OPTIONS], "DENY");
+    assert_eq!(headers[REFERRER_POLICY], "no-referrer");
+    assert!(headers.contains_key("permissions-policy"));
+    let policy = headers[CONTENT_SECURITY_POLICY].to_str().unwrap();
+    assert!(policy.contains("style-src 'self'"));
+    assert!(policy.contains("frame-ancestors 'none'"));
+
+    let download = Response::builder()
+        .status(StatusCode::PARTIAL_CONTENT)
+        .header(CONTENT_RANGE, "bytes 0-2/6")
+        .header(CONTENT_DISPOSITION, "attachment")
+        .body(Body::from("abc"))
+        .unwrap();
+    let result = security_headers(download).await;
+    assert_eq!(result.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(result.headers()[CONTENT_RANGE], "bytes 0-2/6");
+    assert_eq!(result.headers()[CONTENT_DISPOSITION], "attachment");
+    assert_eq!(
+        axum::body::to_bytes(result.into_body(), 3).await.unwrap(),
+        "abc"
+    );
 }

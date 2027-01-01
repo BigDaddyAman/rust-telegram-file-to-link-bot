@@ -23,7 +23,9 @@ The Railway template stores uploads in a **private Railway Bucket by default**. 
 2. To make your next links last two hours, send `/mode ttl 2h`. By default, links never expire.
 3. Send a document, photo, video, animation, audio file, voice message, or video note. Send photos as documents to keep their original quality.
 
-For example, send a project report to share it with a client for two hours.
+The bot shows file sizes in B, KB, MB or GB. A small text file might show `246 B`. Upload limits still use MiB.
+
+Here’s what you’ll see if you share a project report for two hours.
 
 > ✅ **Your file is ready!**
 >

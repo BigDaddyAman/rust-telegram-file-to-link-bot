@@ -37,6 +37,12 @@ The redirect reveals the storage host, object key, and download filename. Files 
 
 Please report cases where someone can bypass these controls, read an unrelated file, or cause the bot to delete a file outside its storage location.
 
+## Browser protections
+
+The bot blocks framing and MIME sniffing and sends `Referrer-Policy: no-referrer`. Status pages load their stylesheet from the bot’s own domain and run no scripts. The browser permissions policy disables camera, microphone, location and payment access.
+
+Downloads and status pages use `Cache-Control: private, no-store`. When the bot redirects a browser to a presigned URL, the storage provider serves the file and controls the final response headers.
+
 ## Before opening the bot to users
 
 - Set a public HTTPS address and keep the bucket private. Give the bot access only to its own bucket or upload directory.
